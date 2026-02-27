@@ -1,0 +1,55 @@
+name: Sync upstream changes
+
+on:
+  schedule:
+    # Run once a week on Monday at 00:00 UTC
+    - cron: '0 0 * * 1'
+  workflow_dispatch: # Allows manual triggering from GitHub UI
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+
+      - name: Add upstream remote
+        run: git remote add upstream https://github.com/reshaped-ui/reshaped.git
+
+      - name: Fetch upstream
+        run: git fetch upstream canary --depth=1
+
+      - name: Check for updates and create PR
+        run: |
+          # Create a new branch for the updates
+          git checkout -b update-from-upstream
+          
+          # Try to merge upstream canary, favoring our changes using "ours" strategy for conflicts
+          git merge upstream/canary -m "Merge upstream updates" --allow-unrelated-histories -s recursive -X ours || echo "Merge conflict, proceeding anyway"
+          
+          # Push the branch
+          git push origin update-from-upstream --force
+
+      - name: Create Pull Request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Check if PR already exists
+          PR_EXISTS=$(gh pr list --head update-from-upstream --json number --jq 'length')
+          
+          if [ "$PR_EXISTS" -eq "0" ]; then
+            gh pr create \
+              --title "Update Klean from upstream Reshaped" \
+              --body "This PR automatically pulls in the latest updates from the original Reshaped design system." \
+              --head update-from-upstream \
+              --base main
+          else
+            echo "Pull request already exists"
+          fi
